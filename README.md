@@ -180,7 +180,7 @@ pytest tests/ -v
 
 ## Development Guidelines
 
-See [CLAUDE.md](CLAUDE.md) for detailed development guidelines and coding standards.
+
 
 Key principles:
 - One node = one job
@@ -189,10 +189,3 @@ Key principles:
 - No nested logic
 - Comments explain why, not what
 
-## License
-
-MIT
-
-## Contributing
-
-Contributions are welcome! Please read [CLAUDE.md](CLAUDE.md) for coding standards before submitting a PR.
