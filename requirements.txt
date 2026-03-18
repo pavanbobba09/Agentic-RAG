@@ -1,0 +1,13 @@
+langchain
+langgraph
+chromadb
+sentence-transformers
+groq
+fastapi
+uvicorn
+streamlit
+requests
+python-dotenv
+pypdf
+pytest
+pytest-mock

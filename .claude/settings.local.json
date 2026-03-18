@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -m venv:*)",
+      "Bash(python:*)",
+      "Bash(curl:*)"
+    ]
+  }
+}
