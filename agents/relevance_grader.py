@@ -3,10 +3,10 @@ Relevance grader agent.
 Scores how useful each retrieved document is for answering the question.
 """
 
-from agents.base import llm, MODEL
+from agents.base import MODEL, get_llm
 
 
-def grade_document(document, question):
+def grade_document(document, question, client=None):
     """
     Score a single document's relevance to the question on a scale of 1-5.
 
@@ -32,7 +32,7 @@ Rate the relevance on a scale of 1-5:
 
 Return only the number (1-5):"""
 
-    response = llm.chat.completions.create(
+    response = (client or get_llm()).chat.completions.create(
         model=MODEL,
         messages=[{"role": "user", "content": prompt}],
         temperature=0.1,
@@ -46,7 +46,7 @@ Return only the number (1-5):"""
         return 1
 
 
-def grade_documents(documents, question):
+def grade_documents(documents, question, client=None):
     """
     Score each document separately and return the average score.
     This prevents irrelevant docs from diluting the average.
@@ -61,5 +61,5 @@ def grade_documents(documents, question):
     if not documents:
         return 0.0
 
-    scores = [grade_document(doc, question) for doc in documents]
+    scores = [grade_document(doc, question, client=client) for doc in documents]
     return sum(scores) / len(scores)

@@ -2,8 +2,9 @@
 Shared fixtures for all tests.
 """
 
-import pytest
 from unittest.mock import Mock
+
+import pytest
 
 
 @pytest.fixture

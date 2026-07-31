@@ -10,6 +10,8 @@ __pycache__/
 dist/
 build/
 chroma_db/
+data/message_history.db
+data/message_history.db-*
 outputs/
 .env
 .vscode/

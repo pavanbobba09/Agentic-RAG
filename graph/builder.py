@@ -3,21 +3,27 @@ Assembles the LangGraph workflow.
 Connects all nodes and edges to create the agent flow.
 """
 
-from langgraph.graph import StateGraph, END
-from graph.state import AgentState
-from graph.nodes import (
-    query_rewriter_node,
-    retriever_node,
-    relevance_grader_node,
-    answer_generator_node,
-    hallucination_checker_node,
-    finalize_answer_node,
-    give_up_node
-)
+from langgraph.graph import END, StateGraph
+
 from graph.edges import route_after_grading, route_after_hallucination_check
+from graph.nodes import (
+    answer_generator_node,
+    finalize_answer_node,
+    give_up_node,
+    hallucination_checker_node,
+    query_rewriter_node,
+    relevance_grader_node,
+    retriever_node,
+)
+from graph.state import AgentState
 
 
-def build_graph():
+def build_graph(
+    retrieval_service=None,
+    rewrite_fn=None,
+    generate_fn=None,
+    check_fn=None,
+):
     """
     Build and compile the agent workflow graph.
 
@@ -26,11 +32,36 @@ def build_graph():
     """
     workflow = StateGraph(AgentState)
 
-    workflow.add_node("query_rewriter", query_rewriter_node)
-    workflow.add_node("retriever", retriever_node)
-    workflow.add_node("relevance_grader", relevance_grader_node)
-    workflow.add_node("answer_generator", answer_generator_node)
-    workflow.add_node("hallucination_checker", hallucination_checker_node)
+    service = retrieval_service
+    if service is None:
+        from retriever.service import RetrievalService
+
+        service = RetrievalService()
+
+    workflow.add_node(
+        "query_rewriter",
+        lambda state: query_rewriter_node(state, rewrite_fn=rewrite_fn),
+    )
+    workflow.add_node(
+        "retriever",
+        lambda state: retriever_node(state, retrieval_service=service),
+    )
+    workflow.add_node(
+        "relevance_grader",
+        lambda state: relevance_grader_node(state, retrieval_service=service),
+    )
+    workflow.add_node(
+        "answer_generator",
+        lambda state: answer_generator_node(state, generate_fn=generate_fn),
+    )
+    workflow.add_node(
+        "hallucination_checker",
+        lambda state: hallucination_checker_node(
+            state,
+            retrieval_service=service,
+            check_fn=check_fn,
+        ),
+    )
     workflow.add_node("finalize_answer", finalize_answer_node)
     workflow.add_node("give_up", give_up_node)
 
@@ -56,7 +87,8 @@ def build_graph():
         route_after_hallucination_check,
         {
             "retriever": "retriever",
-            "finalize_answer": "finalize_answer"
+            "finalize_answer": "finalize_answer",
+            "give_up": "give_up",
         }
     )
 
@@ -64,6 +96,3 @@ def build_graph():
     workflow.add_edge("give_up", END)
 
     return workflow.compile()
-
-
-agent_graph = build_graph()

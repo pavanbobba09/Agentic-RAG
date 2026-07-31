@@ -3,9 +3,8 @@ Simplified workflow for faster responses without rate limiting.
 Skips query rewriting and relevance grading to reduce LLM calls.
 """
 
-from graph.state import AgentState
-from retriever.vectorstore import retrieve_documents
 from agents.answer_generator import generate_answer
+from retriever.vectorstore import retrieve_documents
 
 
 def simple_rag_workflow(question: str) -> str:
