@@ -1,77 +1,157 @@
-"""
-Streamlit frontend for the Agentic RAG system.
-"""
+"""Streamlit chat interface for document and conversational-memory RAG."""
 
-import streamlit as st
 import requests
+import streamlit as st
 
 API_URL = "http://localhost:8000"
+REQUEST_TIMEOUT = 180
 
 st.set_page_config(page_title="Agentic RAG", page_icon="🤖", layout="wide")
+st.title("🤖 Agentic RAG")
+st.caption("Ask about your documents or recall information from earlier conversations.")
 
-st.title("🤖 Agentic RAG - Document Q&A")
-st.markdown("Ask questions about your documents and get grounded answers with self-correction.")
 
-question = st.text_input("Enter your question:", placeholder="What is the main argument in the essay?")
+def api_request(method: str, path: str, **kwargs):
+    response = requests.request(
+        method,
+        f"{API_URL}{path}",
+        timeout=kwargs.pop("timeout", 20),
+        **kwargs,
+    )
+    if response.status_code >= 400:
+        detail = response.json().get("detail", "Unknown API error")
+        raise RuntimeError(detail)
+    return response
 
-if st.button("Ask", type="primary"):
-    if question.strip():
-        with st.spinner("Processing your question... (this may take up to 3 minutes with retries)"):
+
+def load_conversations() -> list[dict]:
+    return api_request("GET", "/conversations").json()
+
+
+def load_messages(conversation_id: str) -> list[dict]:
+    return api_request(
+        "GET",
+        f"/conversations/{conversation_id}/messages",
+    ).json()
+
+
+def new_conversation() -> str:
+    conversation = api_request(
+        "POST",
+        "/conversations",
+        json={"title": "New conversation"},
+    ).json()
+    return conversation["id"]
+
+
+def show_sources(sources: list[dict]) -> None:
+    if not sources:
+        return
+    with st.expander("Sources"):
+        for source in sources:
+            label = source["citation_id"]
+            if source["source_type"] == "document":
+                origin = source.get("filename") or "document"
+            else:
+                origin = f"{source.get('role', 'unknown')} message"
+            st.markdown(f"**[{label}] {origin} — relevance {source['score']:.1f}/5**")
+            st.caption(source["excerpt"])
+
+
+st.session_state.setdefault("conversation_id", None)
+
+with st.sidebar:
+    st.header("Conversations")
+    try:
+        conversations = load_conversations()
+        if st.button("＋ New chat", use_container_width=True):
+            st.session_state.conversation_id = new_conversation()
+            st.rerun()
+
+        options = [conversation["id"] for conversation in conversations]
+        labels = {
+            conversation["id"]: (
+                f"{conversation['title']} ({conversation['message_count']})"
+            )
+            for conversation in conversations
+        }
+        current_id = st.session_state.conversation_id
+        selected_index = options.index(current_id) if current_id in options else None
+        selected_id = st.selectbox(
+            "History",
+            options,
+            index=selected_index,
+            format_func=lambda conversation_id: labels[conversation_id],
+            placeholder="Start a new conversation",
+        )
+        if selected_id and selected_id != current_id:
+            st.session_state.conversation_id = selected_id
+            st.rerun()
+
+        if current_id and st.button("Delete current chat", use_container_width=True):
+            api_request("DELETE", f"/conversations/{current_id}")
+            st.session_state.conversation_id = None
+            st.rerun()
+    except requests.exceptions.ConnectionError:
+        st.error("Backend unavailable. Start FastAPI on port 8000.")
+        conversations = []
+    except (requests.RequestException, RuntimeError) as exc:
+        st.error(str(exc))
+        conversations = []
+
+    st.divider()
+    st.caption(
+        "Document chunks and completed chat turns are searched together. "
+        "Prior assistant messages are treated as lower-trust context."
+    )
+
+
+conversation_id = st.session_state.conversation_id
+if conversation_id:
+    try:
+        for message in load_messages(conversation_id):
+            if message["status"] != "completed":
+                continue
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+    except (requests.RequestException, RuntimeError) as exc:
+        st.error(f"Unable to load conversation: {exc}")
+else:
+    st.info("Start chatting below. Your completed conversations will become searchable memory.")
+
+
+question = st.chat_input("Ask a question about your documents or past conversations")
+if question:
+    with st.chat_message("user"):
+        st.markdown(question)
+
+    request_body = {"question": question}
+    if conversation_id:
+        request_body["conversation_id"] = conversation_id
+
+    with (
+        st.chat_message("assistant"),
+        st.spinner("Retrieving, grading, and checking the answer..."),
+    ):
             try:
-                response = requests.post(
-                    f"{API_URL}/ask",
-                    json={"question": question},
-                    timeout=180
+                response = api_request(
+                    "POST",
+                    "/ask",
+                    json=request_body,
+                    timeout=REQUEST_TIMEOUT,
+                ).json()
+                st.session_state.conversation_id = response["conversation_id"]
+                st.markdown(response["answer"])
+                show_sources(response["sources"])
+                st.caption(
+                    f"Relevance {response['relevance_score']:.2f}/5 · "
+                    f"retrieval attempts {response['retrieval_attempt_count']} · "
+                    f"grounding retries {response['grounding_retry_count']} · "
+                    f"grounded {'yes' if response['is_grounded'] else 'no'}"
                 )
-
-                if response.status_code == 200:
-                    data = response.json()
-
-                    st.success("Answer:")
-                    st.write(data["answer"])
-
-                    with st.expander("View Details"):
-                        st.write(f"**Retry Count:** {data['retry_count']}")
-                        st.write(f"**Relevance Score:** {data['relevance_score']:.2f}")
-                else:
-                    st.error(f"Error: {response.json().get('detail', 'Unknown error')}")
             except requests.exceptions.ConnectionError:
-                st.error("Cannot connect to the backend API. Make sure the FastAPI server is running on port 8000.")
+                st.error("Cannot connect to the backend API on port 8000.")
             except requests.exceptions.Timeout:
-                st.error("Request timed out. The agent workflow is taking too long. Try a simpler question or check the backend logs.")
-            except Exception as e:
-                st.error(f"An error occurred: {str(e)}")
-    else:
-        st.warning("Please enter a question.")
-
-st.sidebar.header("About")
-st.sidebar.info(
-    """
-    This is an Agentic RAG system that:
-    - Retrieves relevant documents
-    - Grades relevance and retries if needed
-    - Generates answers from documents
-    - Checks for hallucinations
-    - Self-corrects instead of making things up
-    """
-)
-
-st.sidebar.header("Instructions")
-st.sidebar.markdown(
-    """
-    1. Make sure you have indexed documents:
-       ```bash
-       python retriever/vectorstore.py --docs data/documents/
-       ```
-
-    2. Start the FastAPI backend:
-       ```bash
-       uvicorn main:app --reload --port 8000
-       ```
-
-    3. Run this Streamlit app:
-       ```bash
-       streamlit run frontend/app.py
-       ```
-    """
-)
+                st.error("The request timed out. Check backend logs and try again.")
+            except (requests.RequestException, RuntimeError) as exc:
+                st.error(str(exc))

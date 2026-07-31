@@ -2,8 +2,7 @@
 Tests for graph node functions.
 """
 
-import pytest
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 
 
 def test_query_rewriter_node_increments_retry_count(sample_state):
@@ -23,15 +22,26 @@ def test_retriever_node_returns_documents(sample_state):
     """
     Test that retriever node returns documents.
     """
-    mock_docs = ["doc1", "doc2", "doc3"]
+    mock_sources = [
+        {
+            "citation_id": "",
+            "source_type": "document",
+            "source_id": "doc1",
+            "content": "doc1",
+            "excerpt": "doc1",
+            "score": 0.0,
+            "distance": 0.1,
+        }
+    ]
 
-    with patch("graph.nodes.retrieve_documents", return_value=mock_docs):
+    with patch("graph.nodes.retrieve_sources", return_value=mock_sources):
         from graph.nodes import retriever_node
 
         result = retriever_node(sample_state)
 
         assert "documents" in result
-        assert result["documents"] == mock_docs
+        assert result["documents"] == ["doc1"]
+        assert result["candidate_sources"] == mock_sources
 
 
 def test_relevance_grader_node_returns_score(sample_state):
@@ -64,10 +74,26 @@ def test_hallucination_checker_node_returns_boolean(sample_state):
     """
     Test that hallucination checker node returns a boolean.
     """
+    cited_state = {
+        **sample_state,
+        "answer": "Life has different meanings [D1].",
+        "sources": [
+            {
+                "citation_id": "D1",
+                "source_type": "document",
+                "source_id": "doc-1",
+                "content": "Life has different meanings.",
+                "excerpt": "Life has different meanings.",
+                "score": 5.0,
+                "distance": 0.1,
+                "filename": "life.md",
+            }
+        ],
+    }
     with patch("graph.nodes.check_hallucination", return_value=True):
         from graph.nodes import hallucination_checker_node
 
-        result = hallucination_checker_node(sample_state)
+        result = hallucination_checker_node(cited_state)
 
         assert "is_grounded" in result
         assert result["is_grounded"] is True

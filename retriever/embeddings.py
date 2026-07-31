@@ -3,13 +3,20 @@ HuggingFace embedding model setup.
 Free embeddings that run on CPU with good quality.
 """
 
+from functools import lru_cache
+
 from sentence_transformers import SentenceTransformer
+
 from config import EMBEDDING_MODEL
 
-embedding_model = SentenceTransformer(EMBEDDING_MODEL)
+
+@lru_cache(maxsize=4)
+def get_embedding_model(model_name=EMBEDDING_MODEL):
+    """Load an embedding model only when embeddings are first requested."""
+    return SentenceTransformer(model_name)
 
 
-def get_embeddings(texts):
+def get_embeddings(texts, model=None):
     """
     Generate embeddings for a list of texts.
 
@@ -19,4 +26,5 @@ def get_embeddings(texts):
     Returns:
         List of embedding vectors
     """
-    return embedding_model.encode(texts, convert_to_numpy=True)
+    encoder = model or get_embedding_model()
+    return encoder.encode(texts, convert_to_numpy=True)

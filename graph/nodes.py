@@ -3,71 +3,135 @@ Node functions for the agent graph.
 Each node is a plain function that takes state, does one thing, and returns updated fields.
 """
 
-from graph.state import AgentState
-from agents.query_rewriter import rewrite_query
-from agents.relevance_grader import grade_documents
 from agents.answer_generator import generate_answer
 from agents.hallucination_checker import check_hallucination
-from retriever.vectorstore import retrieve_documents
+from agents.query_rewriter import rewrite_query
+from agents.relevance_grader import grade_documents
+from graph.state import AgentState
+from retriever.combined import grade_and_select_sources, retrieve_sources
 
 
-def query_rewriter_node(state: AgentState) -> dict:
+def _default_retrieval_service():
+    from retriever.service import RetrievalService
+
+    return RetrievalService()
+
+
+def query_rewriter_node(state: AgentState, rewrite_fn=None) -> dict:
     """
     Rewrite the query to be more retrieval-friendly.
     """
     question = state.get("question", state.get("rewritten_query", ""))
-    rewritten = rewrite_query(question)
+    rewriter = rewrite_fn or rewrite_query
+    rewritten = rewriter(question, state.get("recent_messages", []))
+    retrieval_retry_count = state.get(
+        "retrieval_retry_count",
+        state.get("retry_count", 0),
+    ) + 1
 
     return {
         "rewritten_query": rewritten,
-        "retry_count": state.get("retry_count", 0) + 1
+        "retry_count": retrieval_retry_count,
+        "retrieval_retry_count": retrieval_retry_count,
     }
 
 
-def retriever_node(state: AgentState) -> dict:
+def retriever_node(state: AgentState, retrieval_service=None) -> dict:
     """
     Retrieve top K documents from ChromaDB.
     """
     query = state.get("rewritten_query", state["question"])
-    documents = retrieve_documents(query)
+    if retrieval_service is None:
+        sources = retrieve_sources(
+            query,
+            exclude_message_id=state.get("current_message_id", ""),
+        )
+    else:
+        sources = retrieval_service.retrieve_candidates(
+            query,
+            exclude_message_id=state.get("current_message_id", ""),
+        )
 
-    return {"documents": documents}
+    return {
+        "candidate_sources": sources,
+        "documents": [source["content"] for source in sources],
+        "retrieval_attempt_count": state.get("retrieval_attempt_count", 0) + 1,
+    }
 
 
-def relevance_grader_node(state: AgentState) -> dict:
+def relevance_grader_node(state: AgentState, retrieval_service=None) -> dict:
     """
     Grade the relevance of retrieved documents.
     """
-    documents = state["documents"]
     question = state["question"]
+    candidate_sources = state.get("candidate_sources")
+    if candidate_sources is not None:
+        if retrieval_service is None:
+            sources, score = grade_and_select_sources(candidate_sources, question)
+        else:
+            filtered = retrieval_service.canonicalize_and_filter(
+                candidate_sources,
+                question,
+            )
+            sources, score = retrieval_service.grade_and_rank(
+                filtered,
+                question,
+            )
+            sources = retrieval_service.assign_citations(sources)
+        return {
+            "sources": sources,
+            "documents": [source["content"] for source in sources],
+            "relevance_score": score,
+        }
 
-    score = grade_documents(documents, question)
+    documents = state.get("documents", [])
+    return {"relevance_score": grade_documents(documents, question)}
 
-    return {"relevance_score": score}
 
-
-def answer_generator_node(state: AgentState) -> dict:
+def answer_generator_node(state: AgentState, generate_fn=None) -> dict:
     """
     Generate answer using the retrieved documents.
     """
     question = state["question"]
-    documents = state["documents"]
+    sources = state.get("sources", state.get("documents", []))
 
-    answer = generate_answer(question, documents)
+    generator = generate_fn or generate_answer
+    answer = generator(question, sources)
 
     return {"answer": answer}
 
 
-def hallucination_checker_node(state: AgentState) -> dict:
+def hallucination_checker_node(
+    state: AgentState,
+    retrieval_service=None,
+    check_fn=None,
+) -> dict:
     """
     Check if the answer is grounded in the documents.
     """
     answer = state["answer"]
-    documents = state["documents"]
+    sources = state.get("sources", state.get("documents", []))
 
-    is_grounded = check_hallucination(answer, documents)
+    service = retrieval_service or _default_retrieval_service()
+    citation_validation = service.validate_citations(
+        answer,
+        sources,
+        question=state.get("question", ""),
+    )
+    checker = check_fn or check_hallucination
+    is_grounded = citation_validation.valid and checker(
+        answer,
+        sources,
+        question=state.get("question", ""),
+    )
+    grounding_retry_count = state.get("grounding_retry_count", 0)
+    if not is_grounded:
+        grounding_retry_count += 1
 
-    return {"is_grounded": is_grounded}
+    return {
+        "is_grounded": is_grounded,
+        "grounding_retry_count": grounding_retry_count,
+    }
 
 
 def finalize_answer_node(state: AgentState) -> dict:

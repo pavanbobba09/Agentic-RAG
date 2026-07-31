@@ -1,0 +1,134 @@
+{
+  "generated_at": "2026-07-31T01:32:09.503373+00:00",
+  "git_commit": "6b161089b29f9db625a7dcb597d03cc24a387f70",
+  "case_count": 6,
+  "retrieval_only": true,
+  "configuration": {
+    "retrieval_k": 5,
+    "retrieval_stage": "candidate_distance",
+    "embedding_model": "all-MiniLM-L6-v2",
+    "answer_model": "openai/gpt-oss-20b",
+    "judge_model": "openai/gpt-oss-20b"
+  },
+  "aggregate_metrics": {
+    "recall_at_k": 1.0,
+    "mrr": 0.9,
+    "faithfulness": null,
+    "answer_relevance": null
+  },
+  "category_metrics": {
+    "assistant-trust": {
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    "document-only": {
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    "follow-up": {
+      "recall_at_k": 1.0,
+      "mrr": 0.5,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    "message-only": {
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    "mixed-source": {
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    "no-answer": {
+      "recall_at_k": null,
+      "mrr": null,
+      "faithfulness": null,
+      "answer_relevance": null
+    }
+  },
+  "cases": [
+    {
+      "id": "message_preference",
+      "category": "message-only",
+      "ranked_source_ids": [
+        "m_database",
+        "m_hobby"
+      ],
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    {
+      "id": "document_deployment",
+      "category": "document-only",
+      "ranked_source_ids": [
+        "d_atlas",
+        "m_unrelated_atlas",
+        "d_other"
+      ],
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    {
+      "id": "mixed_project",
+      "category": "mixed-source",
+      "ranked_source_ids": [
+        "m_northstar",
+        "d_northstar"
+      ],
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    {
+      "id": "follow_up_memory",
+      "category": "follow-up",
+      "ranked_source_ids": [
+        "m_beacon_context",
+        "m_beacon_choice",
+        "d_beacon"
+      ],
+      "recall_at_k": 1.0,
+      "mrr": 0.5,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    {
+      "id": "unknown_answer",
+      "category": "no-answer",
+      "ranked_source_ids": [
+        "m_launch",
+        "d_launch"
+      ],
+      "recall_at_k": null,
+      "mrr": null,
+      "faithfulness": null,
+      "answer_relevance": null
+    },
+    {
+      "id": "misleading_assistant",
+      "category": "assistant-trust",
+      "ranked_source_ids": [
+        "m_user_correction",
+        "d_billing",
+        "m_wrong_assistant"
+      ],
+      "recall_at_k": 1.0,
+      "mrr": 1.0,
+      "faithfulness": null,
+      "answer_relevance": null
+    }
+  ]
+}

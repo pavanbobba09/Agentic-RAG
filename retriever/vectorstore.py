@@ -3,16 +3,44 @@ ChromaDB setup for local vector storage.
 Handles document indexing and retrieval with chunking.
 """
 
-import chromadb
+from functools import lru_cache
 from pathlib import Path
-import os
+
+import chromadb
 from pypdf import PdfReader
+
+from config import CHROMA_PATH, CHUNK_OVERLAP, CHUNK_SIZE, DOCS_PATH, TOP_K_DOCS
 from retriever.embeddings import get_embeddings
-from config import CHROMA_PATH, TOP_K_DOCS, DOCS_PATH, CHUNK_SIZE, CHUNK_OVERLAP
+from retriever.models import RetrievedSource
 
 
-client = chromadb.PersistentClient(path=CHROMA_PATH)
-collection = client.get_or_create_collection("documents")
+@lru_cache(maxsize=4)
+def get_document_collection(path=CHROMA_PATH):
+    """Open the persistent document collection only when it is first used."""
+    client = chromadb.PersistentClient(path=path)
+    return client.get_or_create_collection("documents")
+
+
+class DocumentIndex:
+    """Injectable document candidate index."""
+
+    def __init__(self, collection=None, embedder=get_embeddings):
+        self._collection = collection
+        self.embedder = embedder
+
+    @property
+    def collection(self):
+        if self._collection is None:
+            self._collection = get_document_collection()
+        return self._collection
+
+    def retrieve(self, query: str, n_results: int = TOP_K_DOCS):
+        return retrieve_document_sources(
+            query,
+            n_results=n_results,
+            target_collection=self.collection,
+            embedder=self.embedder,
+        )
 
 
 def chunk_text(text, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
@@ -48,7 +76,7 @@ def chunk_text(text, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
     return chunks
 
 
-def index_documents(docs_directory):
+def index_documents(docs_directory, target_collection=None, embedder=get_embeddings):
     """
     Index all documents from the specified directory into ChromaDB.
 
@@ -94,7 +122,7 @@ def index_documents(docs_directory):
                     print(f"Indexed {file_path.name}: {len(chunks)} chunks")
                 else:
                     print(f"Skipping empty document: {file_path}")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - continue indexing other files
                 print(f"Error reading {file_path}: {e}")
                 continue
 
@@ -102,9 +130,10 @@ def index_documents(docs_directory):
         print("No documents found to index")
         return
 
-    embeddings = get_embeddings(documents)
+    embeddings = embedder(documents)
 
-    collection.add(
+    target = target_collection or get_document_collection()
+    target.add(
         documents=documents,
         embeddings=embeddings.tolist(),
         metadatas=metadatas,
@@ -125,14 +154,49 @@ def retrieve_documents(query):
     Returns:
         List of document strings
     """
-    query_embedding = get_embeddings([query])[0]
+    return [source["content"] for source in retrieve_document_sources(query)]
 
-    results = collection.query(
+
+def retrieve_document_sources(
+    query: str,
+    n_results: int = TOP_K_DOCS,
+    target_collection=None,
+    embedder=get_embeddings,
+) -> list[RetrievedSource]:
+    """Retrieve document chunks with IDs, distance, and provenance metadata."""
+    target = target_collection or get_document_collection()
+    result_count = min(n_results, target.count())
+    if result_count == 0:
+        return []
+
+    query_embedding = embedder([query])[0]
+    results = target.query(
         query_embeddings=[query_embedding.tolist()],
-        n_results=TOP_K_DOCS
+        n_results=result_count,
+        include=["documents", "metadatas", "distances"],
     )
 
-    return results["documents"][0] if results["documents"] else []
+    documents = results.get("documents", [[]])[0]
+    ids = results.get("ids", [[]])[0]
+    metadatas = results.get("metadatas", [[]])[0]
+    distances = results.get("distances", [[]])[0]
+    sources = []
+    for source_id, content, metadata, distance in zip(
+        ids, documents, metadatas, distances
+    ):
+        sources.append(
+            {
+                "citation_id": "",
+                "source_type": "document",
+                "source_id": source_id,
+                "content": content,
+                "excerpt": content[:240],
+                "score": 0.0,
+                "distance": float(distance),
+                "filename": metadata.get("filename", metadata.get("source", "document")),
+            }
+        )
+    return sources
 
 
 if __name__ == "__main__":

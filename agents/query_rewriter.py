@@ -3,10 +3,10 @@ Query rewriter agent.
 Improves the user question to make it more retrieval-friendly.
 """
 
-from agents.base import llm, MODEL
+from agents.base import MODEL, get_llm
 
 
-def rewrite_query(question):
+def rewrite_query(question, recent_messages=None, client=None):
     """
     Rewrite the user question to be more specific and retrieval-friendly.
 
@@ -16,13 +16,24 @@ def rewrite_query(question):
     Returns:
         Rewritten query string
     """
-    prompt = f"""You are a query rewriting expert. Your task is to rewrite the following question to make it more specific and better suited for document retrieval.
+    recent_messages = recent_messages or []
+    history = "\n".join(
+        f"{message['role']}: {message['content']}" for message in recent_messages
+    )
+    history_section = history or "(no recent conversation)"
 
-Original question: {question}
+    prompt = f"""You rewrite follow-up questions into concise, standalone semantic-search queries.
+Use the recent conversation only to resolve references such as "it", "that", or "last time".
+Do not answer the question and do not add facts that are absent from the question or history.
 
-Rewritten question (be concise and specific):"""
+Recent conversation:
+{history_section}
 
-    response = llm.chat.completions.create(
+Current question: {question}
+
+Standalone retrieval query:"""
+
+    response = (client or get_llm()).chat.completions.create(
         model=MODEL,
         messages=[{"role": "user", "content": prompt}],
         temperature=0.3,

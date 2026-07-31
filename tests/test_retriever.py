@@ -2,8 +2,7 @@
 Tests for retriever functions.
 """
 
-import pytest
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, patch
 
 
 def test_get_embeddings_returns_numpy_array():
@@ -26,7 +25,18 @@ def test_retrieve_documents_returns_list_of_strings():
         "documents": [["doc1", "doc2", "doc3"]]
     }
 
-    with patch("retriever.vectorstore.collection.query", return_value=mock_results):
+    mock_collection = Mock()
+    mock_collection.count.return_value = 3
+    mock_collection.query.return_value = {
+        **mock_results,
+        "ids": [["1", "2", "3"]],
+        "metadatas": [[{}, {}, {}]],
+        "distances": [[0.1, 0.2, 0.3]],
+    }
+    with patch(
+        "retriever.vectorstore.get_document_collection",
+        return_value=mock_collection,
+    ):
         from retriever.vectorstore import retrieve_documents
 
         result = retrieve_documents("test query")
@@ -43,7 +53,13 @@ def test_retrieve_documents_returns_empty_list_when_no_results():
         "documents": [[]]
     }
 
-    with patch("retriever.vectorstore.collection.query", return_value=mock_results):
+    mock_collection = Mock()
+    mock_collection.count.return_value = 0
+    mock_collection.query.return_value = mock_results
+    with patch(
+        "retriever.vectorstore.get_document_collection",
+        return_value=mock_collection,
+    ):
         from retriever.vectorstore import retrieve_documents
 
         result = retrieve_documents("test query")
